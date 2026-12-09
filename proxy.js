@@ -39,6 +39,7 @@
 
 import http from 'node:http';
 import net from 'node:net';
+import fs from 'node:fs';
 import { createHash, timingSafeEqual } from 'node:crypto';
 
 const PROXY_HOST = process.env.PROXY_HOST || '0.0.0.0';
@@ -51,6 +52,9 @@ const AUTH_PASSWORD = process.env.DSH_AUTH_PASSWORD || '';
 const RATE_MAX = Number(process.env.DSH_AUTH_RATE_MAX || '10');
 const RATE_WINDOW_MS = Number(process.env.DSH_AUTH_RATE_WINDOW_MS || String(10 * 60 * 1000));
 const RATE_BLOCK_MS = Number(process.env.DSH_AUTH_RATE_BLOCK_MS || String(15 * 60 * 1000));
+const AUTO_LOGIN = process.env.DSH_AUTO_LOGIN !== 'false';
+const DSH_LOG_FILE = process.env.DSH_LOG_FILE || '/data/dsh.log';
+const AUTO_LOGIN_COOKIE = 'dsh_auto_login';
 
 if (!AUTH_DISABLED) {
   if (!AUTH_PASSWORD || AUTH_PASSWORD.length < 12) {
@@ -239,6 +243,55 @@ function unauthorized(res, rateLimited = false) {
   res.end('Authentication required.\n');
 }
 
+function readLaunchToken() {
+  try {
+    const text = fs.readFileSync(DSH_LOG_FILE, 'utf8');
+    const matches = [...text.matchAll(/[?&]token=([A-Za-z0-9._~%+=-]+)/g)];
+    return matches.length ? matches[matches.length - 1][1] : '';
+  } catch {
+    return '';
+  }
+}
+
+function hasAutoLoginCookie(req) {
+  return (req.headers.cookie || '').split(';').some((part) => {
+    const name = part.split('=')[0].trim();
+    return name === AUTO_LOGIN_COOKIE;
+  });
+}
+
+// DSH 0.2.2-rc.5 authenticates the browser with a one-time ?token= launch URL
+// and turns it into a persistent cookie. Do that exchange on the server side
+// so the visitor lands straight in the UI instead of copying a URL out of the
+// container log.
+function autoLogin(req, res) {
+  const token = readLaunchToken();
+  if (!token) return false;
+  const upstream = http.request(
+    {
+      host: DSH_HOST,
+      port: DSH_PORT,
+      method: 'GET',
+      path: `/?token=${encodeURIComponent(token)}`,
+      headers: { host: `${DSH_HOST}:${DSH_PORT}` },
+    },
+    (upRes) => {
+      const cookies = upRes.headers['set-cookie'] || [];
+      const list = Array.isArray(cookies) ? cookies : [cookies];
+      if (!list.length) {
+        proxyRequest(req, res);
+        return;
+      }
+      list.push(`${AUTO_LOGIN_COOKIE}=1; Path=/; Max-Age=2592000; SameSite=Lax`);
+      res.writeHead(302, { location: '/', 'set-cookie': list });
+      res.end();
+    },
+  );
+  upstream.on('error', () => proxyRequest(req, res));
+  upstream.end();
+  return true;
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     const url = req.url || '/';
@@ -259,6 +312,17 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     recordSuccess(ip);
+    const pathOnly = url.split('?')[0];
+    if (
+      AUTO_LOGIN &&
+      req.method === 'GET' &&
+      pathOnly === '/' &&
+      !url.includes('token=') &&
+      !hasAutoLoginCookie(req) &&
+      autoLogin(req, res)
+    ) {
+      return;
+    }
     proxyRequest(req, res);
   } catch (err) {
     console.error(`[proxy] handler error: ${err.message}`);
