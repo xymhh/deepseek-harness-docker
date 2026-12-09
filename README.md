@@ -36,6 +36,14 @@ No Caddy: TLS terminates at Cloudflare (Tunnel), not in the container.
 No Chromium: browser automation is not bundled; add it only if you need
 dsh's browser tools.
 
+## Runtime tooling
+
+The image now includes Python 3 (`python` and `python3`, with venv/pip),
+git, curl, wget, jq, unzip, zip, CA certificates, make/g++ and tini in the
+runtime stage, so the agent can run model-generated code that needs them.
+npm, pip and uv caches live under `/data/.cache` (persisted with the data
+volume), and `/tmp` is a 1 GiB tmpfs.
+
 ## Quick start
 
 ```sh

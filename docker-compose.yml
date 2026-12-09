@@ -12,6 +12,12 @@ services:
       # Public address browsers use, e.g. https://dsh.example.com
       # Used for the printed one-time launch URL. Leave empty for local use.
       DSH_PUBLIC_URL: ${DSH_PUBLIC_URL:-}
+      # Package caches live under /data/.cache (mirrors the Dockerfile ENV).
+      npm_config_cache: /data/.cache/npm
+      PIP_CACHE_DIR: /data/.cache/pip
+      UV_CACHE_DIR: /data/.cache/uv
+      UV_PYTHON_INSTALL_DIR: /data/.cache/uv-python
+      XDG_CACHE_HOME: /data/.cache
     volumes:
       - ./data:/data
       - ./workspace:/workspace
@@ -22,7 +28,7 @@ services:
       - "127.0.0.1:8080:8080"
     read_only: true
     tmpfs:
-      - /tmp:mode=1777,size=256m
+      - /tmp:mode=1777,size=1g
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/_health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 30s
