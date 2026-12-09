@@ -347,6 +347,21 @@ server.on('upgrade', (req, socket, head) => {
     path: req.url,
     headers: forwardHeaders(req, { isUpgrade: true }),
   });
+  // A rejected handshake comes back as an ordinary HTTP response, not an
+  // upgrade. Relay it so the browser (and the operator) see why instead of
+  // the socket silently dying.
+  upstream.on('response', (upRes) => {
+    const lines = [`HTTP/1.1 ${upRes.statusCode} ${upRes.statusMessage || ''}`.trim()];
+    for (const [key, value] of Object.entries(upRes.headers)) {
+      if (key.toLowerCase() === 'connection') continue;
+      lines.push(`${key}: ${value}`);
+    }
+    lines.push('connection: close', '', '');
+    console.warn(`[proxy] upgrade rejected by upstream: ${upRes.statusCode} ${req.url}`);
+    socket.write(lines.join('\r\n'));
+    socket.destroy();
+  });
+
   upstream.on('upgrade', (upRes, upSocket, upHead) => {
     const lines = ['HTTP/1.1 101 Switching Protocols'];
     for (const [key, value] of Object.entries(upRes.headers)) {
