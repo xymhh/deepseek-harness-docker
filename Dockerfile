@@ -50,8 +50,15 @@ RUN set -eux; \
 FROM node:24.22.2-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9
 COPY --from=builder /usr/local/lib/node_modules /usr/local/lib/node_modules
 COPY --from=builder /usr/local/bin/dsh /usr/local/bin/dsh
-COPY --from=builder /usr/local/bin/pnpm /usr/local/bin/pnpm
-COPY --from=builder /usr/local/bin/pnpx /usr/local/bin/pnpx
+# npm's global shim for pnpm is a tiny launcher that resolves
+# `../dist/pnpm.cjs` relative to its own path, which does not exist once the
+# package lives under /usr/local/lib/node_modules. Point the commands at the
+# real entry point instead of shipping the broken shim.
+RUN set -eux; \
+    rm -f /usr/local/bin/pnpm /usr/local/bin/pnpx; \
+    ln -sf /usr/local/lib/node_modules/pnpm/bin/pnpm.cjs /usr/local/bin/pnpm; \
+    ln -sf /usr/local/lib/node_modules/pnpm/bin/pnpx.cjs /usr/local/bin/pnpx; \
+    /usr/local/bin/pnpm --version
 
 # npm installs a generated launcher at /usr/local/bin/dsh that imports a
 # sibling bin-*.js; that sibling is only shipped inside the package. Link it
