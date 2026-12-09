@@ -253,10 +253,18 @@ function readLaunchToken() {
   }
 }
 
-function hasAutoLoginCookie(req) {
+function tokenMarker(token) {
+  return createHash('sha256').update(token).digest('hex').slice(0, 16);
+}
+
+// The marker must name the server instance that issued the dsh cookie: a
+// container rebuild rotates dsh's signing secret, so an old marker would
+// skip the exchange and leave the browser on dsh's 401 page.
+function hasAutoLoginCookie(req, token) {
+  const expected = tokenMarker(token);
   return (req.headers.cookie || '').split(';').some((part) => {
-    const name = part.split('=')[0].trim();
-    return name === AUTO_LOGIN_COOKIE;
+    const [name, value] = part.split('=').map((item) => item.trim());
+    return name === AUTO_LOGIN_COOKIE && value === expected;
   });
 }
 
@@ -264,8 +272,7 @@ function hasAutoLoginCookie(req) {
 // and turns it into a persistent cookie. Do that exchange on the server side
 // so the visitor lands straight in the UI instead of copying a URL out of the
 // container log.
-function autoLogin(req, res) {
-  const token = readLaunchToken();
+function autoLogin(req, res, token) {
   if (!token) return false;
   const upstream = http.request(
     {
@@ -282,7 +289,9 @@ function autoLogin(req, res) {
         proxyRequest(req, res);
         return;
       }
-      list.push(`${AUTO_LOGIN_COOKIE}=1; Path=/; Max-Age=2592000; SameSite=Lax`);
+      list.push(
+        `${AUTO_LOGIN_COOKIE}=${tokenMarker(token)}; Path=/; Max-Age=2592000; SameSite=Lax`,
+      );
       res.writeHead(302, { location: '/', 'set-cookie': list });
       res.end();
     },
@@ -313,13 +322,14 @@ const server = http.createServer(async (req, res) => {
     }
     recordSuccess(ip);
     const pathOnly = url.split('?')[0];
+    const launchToken = AUTO_LOGIN ? readLaunchToken() : '';
     if (
       AUTO_LOGIN &&
       req.method === 'GET' &&
       pathOnly === '/' &&
       !url.includes('token=') &&
-      !hasAutoLoginCookie(req) &&
-      autoLogin(req, res)
+      !hasAutoLoginCookie(req, launchToken) &&
+      autoLogin(req, res, launchToken)
     ) {
       return;
     }
