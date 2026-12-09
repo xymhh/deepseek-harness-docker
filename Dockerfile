@@ -48,6 +48,15 @@ RUN set -eux; \
     node -e "const m=require('/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/node-addon-require-builtin'); const i=m.getBindingInfo(); console.log('require-builtin binding:', JSON.stringify(i)); if (!i || i.product !== 'require-builtin') { console.error('FATAL: require-builtin binding did not load'); process.exit(1); }"
 
 FROM node:24.22.2-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9
+# Runtime tooling the final stage was missing (the builder had python3 /
+# make / g++ only): Python 3, git/curl/wget/jq/unzip/zip, CA certs, build
+# tools and tini, so dsh's agent can run model-generated code without
+# reinstalling them on every start.
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends python3 python3-venv python3-pip git curl wget jq unzip zip ca-certificates make g++ tini; \
+    rm -rf /var/lib/apt/lists/*; \
+    ln -sf /usr/bin/python3 /usr/local/bin/python
 COPY --from=builder /usr/local/lib/node_modules /usr/local/lib/node_modules
 COPY --from=builder /usr/local/bin/dsh /usr/local/bin/dsh
 # npm's global shim for pnpm is a tiny launcher that resolves
@@ -79,7 +88,14 @@ ENV NODE_ENV=production \
     DSH_HOST=127.0.0.1 \
     DSH_PORT=3080 \
     PROXY_HOST=0.0.0.0 \
-    PROXY_PORT=8080
+    PROXY_PORT=8080 \
+    # Package caches live under /data/.cache so they survive restarts
+    # instead of being rebuilt in the container's writable layer.
+    npm_config_cache=/data/.cache/npm \
+    PIP_CACHE_DIR=/data/.cache/pip \
+    UV_CACHE_DIR=/data/.cache/uv \
+    UV_PYTHON_INSTALL_DIR=/data/.cache/uv-python \
+    XDG_CACHE_HOME=/data/.cache
 
 WORKDIR /workspace
 
@@ -89,7 +105,7 @@ COPY patches /app/patches
 RUN set -eux; \
     groupadd -r dsh -g 1001; \
     useradd -r -u 1001 -g dsh -d /data -m dsh; \
-    mkdir -p /data /workspace; \
+    mkdir -p /data /workspace /data/.cache; \
     chown -R dsh:dsh /app /data /workspace; \
     chmod +x /app/entrypoint.sh
 
