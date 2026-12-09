@@ -53,6 +53,11 @@ COPY --from=builder /usr/local/bin/dsh /usr/local/bin/dsh
 COPY --from=builder /usr/local/bin/pnpm /usr/local/bin/pnpm
 COPY --from=builder /usr/local/bin/pnpx /usr/local/bin/pnpx
 
+# npm installs a generated launcher at /usr/local/bin/dsh that imports a
+# sibling bin-*.js; that sibling is only shipped inside the package. Link it
+# here so Node resolves the real path (and therefore the bundled node_modules).
+RUN set -eux;     BIN_JS="$(find /usr/local/lib/node_modules/@deepseek-ai/dsh/lib -maxdepth 1 -type f -name 'bin-*.js' | head -n 1)";     test -n "${BIN_JS}";     ln -sf "${BIN_JS}" "/usr/local/bin/$(basename "${BIN_JS}")"
+
 ENV NODE_ENV=production \
     # All dsh-owned state lives in /data (DSH_HOME + HOME), so one volume
     # holds sessions, settings, credentials and the pnpm store.
