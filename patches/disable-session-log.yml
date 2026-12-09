@@ -1,0 +1,14 @@
+# Disable the DeepSeek session-log contributor.
+#
+# By default the session-log-deepseek plugin uploads unaccepted log events
+# with DeepSeek requests (up to 8 MiB per request). This is on by default
+# even for private code, so the image disables it unless the operator
+# deliberately removes this patch.
+#
+# Source: packages/session/session-log-deepseek, config `enabled`
+# (default true). Upstream docs: "set `session-log-deepseek.enabled: false`
+# in a profile patch to disable it."
+# Applied at boot: dsh --profile web --patch /app/patches/disable-session-log.yml
+- id: session-log-deepseek
+  config:
+    enabled: false

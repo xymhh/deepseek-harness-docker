@@ -1,0 +1,55 @@
+name: Build and push image
+
+# Builds ghcr.io/xymhh/deepseek-harness from the VERSION file and pushes
+# multi-arch (linux/amd64, linux/arm64). Tags: the DSH version always,
+# plus `latest` only when built from main.
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Read pinned version and compute tags
+        id: tags
+        run: |
+          ver="$(tr -d '[:space:]' < VERSION)"
+          echo "version=${ver}" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            echo "tags=ghcr.io/xymhh/deepseek-harness:${ver},ghcr.io/xymhh/deepseek-harness:latest" >> "$GITHUB_OUTPUT"
+          else
+            echo "tags=ghcr.io/xymhh/deepseek-harness:${ver}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

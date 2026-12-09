@@ -1,0 +1,44 @@
+# DeepSeek Harness (self-built image) + optional Cloudflare Tunnel.
+# Copy .env.example to .env and set DSH_AUTH_PASSWORD before first start.
+services:
+  dsh:
+    image: ghcr.io/xymhh/deepseek-harness:${DSH_IMAGE_TAG:-latest}
+    container_name: deepseek-harness
+    restart: unless-stopped
+    environment:
+      DSH_AUTH_USER: ${DSH_AUTH_USER:-admin}
+      # Required, min 12 chars. The container refuses to start without it.
+      DSH_AUTH_PASSWORD: ${DSH_AUTH_PASSWORD:?set a password of at least 12 characters in .env}
+      # Public address browsers use, e.g. https://dsh.example.com
+      # Used for the printed one-time launch URL. Leave empty for local use.
+      DSH_PUBLIC_URL: ${DSH_PUBLIC_URL:-}
+    volumes:
+      - ./data:/data
+      - ./workspace:/workspace
+    ports:
+      # Loopback only: never publish 8080 to the LAN/internet directly.
+      # Access goes through the Cloudflare Tunnel below (or your own
+      # reverse proxy). The proxy's Basic Auth is the login gate.
+      - "127.0.0.1:8080:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=256m
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/_health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      start_period: 60s
+      retries: 3
+
+  # Cloudflare Tunnel (optional, commented out by default).
+  # Create the tunnel in the Cloudflare dashboard (Zero Trust -> Networks ->
+  # Tunnels), add a public hostname pointing at http://dsh:8080, then paste
+  # the tunnel token into .env as CF_TUNNEL_TOKEN and uncomment this block.
+  # Cloudflare terminates TLS; the container stays plain HTTP behind it.
+  # cloudflared:
+  #   image: cloudflare/cloudflared:latest
+  #   container_name: deepseek-harness-tunnel
+  #   restart: unless-stopped
+  #   command: tunnel --no-autoupdate run --token ${CF_TUNNEL_TOKEN:?set CF_TUNNEL_TOKEN in .env}
+  #   depends_on:
+  #     - dsh
