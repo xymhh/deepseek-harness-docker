@@ -6,13 +6,18 @@
 #
 # Base image pinned by tag + digest (node >= 24.9.0 is required by dsh).
 #
-# Builder stage: dsh ships a native addon (node-addon-require-builtin)
-# whose prebuild may not exist for the target; install then falls back to
-# compiling from source, which needs python3/make/g++. The slim image has
-# none of those, so a single-stage build silently skips the addon and dsh
-# crashes on start with "Cannot find module ... require_builtin.node".
-# Building here (and verifying the .node file exists) fails loudly instead
-# of shipping a broken image.
+# Builder stage. Two things the slim image gets wrong on its own:
+# - npm 11 (bundled with Node 24) blocks install scripts by default, so
+#   the native helpers dsh needs (koffi, node-pty, dsh-subprocess-local)
+#   never finish installing. They are allowed explicitly below.
+# - The require-builtin native binding is resolved by its loader from an
+#   optional platform package, with a local-build path as fallback. The
+#   loader also copies the binary into a /tmp native cache by default,
+#   which is fragile in a read-only container, so the image disables the
+#   cache (ENV below) and materializes the local-build fallback path as
+#   well, giving the loader two in-image ways to find the binary.
+# Build tools stay in this stage only: they are the fallback if a
+# package's prebuild download fails and node-gyp has to compile instead.
 FROM node:24.22.2-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9 AS builder
 RUN set -eux; \
     apt-get update; \
@@ -20,16 +25,27 @@ RUN set -eux; \
     rm -rf /var/lib/apt/lists/*
 
 # Install the pinned dsh release from npm, plus pnpm (the dsh plugin
-# manager installs profile plugins through pnpm). Then verify the
-# installed version matches the VERSION file, and that the native addon
-# actually got built/installed.
+# manager installs profile plugins through pnpm). Install scripts are
+# allowed for the four packages that need them (npm 11 blocks them by
+# default). Then verify the installed version matches the VERSION file,
+# materialize the require-builtin local-build fallback, and verify every
+# native binary the runtime needs is actually present — a build that
+# silently ships a broken image must fail here instead.
 COPY VERSION /app/VERSION
 RUN set -eux; \
     DSH_VERSION="$(cat /app/VERSION)"; \
-    npm install -g "@deepseek-ai/dsh@${DSH_VERSION}" pnpm@10; \
+    npm install -g --allow-scripts=@deepseek-ai/dsh-subprocess-local,koffi,node-pty,protobufjs "@deepseek-ai/dsh@${DSH_VERSION}" pnpm@10; \
     npm list -g @deepseek-ai/dsh; \
     npm cache clean --force; \
-    find /usr/local/lib/node_modules/@deepseek-ai/dsh -name 'require_builtin.node' | grep -q . || (echo 'FATAL: require_builtin.node missing after install' >&2; exit 1)
+    ARCH="$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')"; \
+    RB_SRC="$(find /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules -path "node-addon-require-builtin-linux-${ARCH}-gnu/prebuilt/linux-${ARCH}-gnu-napi-v9.node" | head -n 1)"; \
+    [ -n "${RB_SRC}" ] || (echo "FATAL: require-builtin prebuild missing after install" >&2; exit 1); \
+    RB_DST_DIR="/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/node-addon-require-builtin/build/napi/napi-v9-linux-${ARCH}-gnu"; \
+    mkdir -p "${RB_DST_DIR}"; \
+    cp "${RB_SRC}" "${RB_DST_DIR}/require_builtin.node"; \
+    [ -f "${RB_DST_DIR}/require_builtin.node" ] || (echo "FATAL: require-builtin local fallback missing" >&2; exit 1); \
+    find /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules -path "node-pty/prebuilds/linux-${ARCH}/pty.node" | grep -q . || (echo "FATAL: node-pty prebuild missing after install" >&2; exit 1); \
+    node -e "const m=require('/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/node-addon-require-builtin'); const i=m.getBindingInfo(); console.log('require-builtin binding:', JSON.stringify(i)); if (!i || i.product !== 'require-builtin') { console.error('FATAL: require-builtin binding did not load'); process.exit(1); }"
 
 FROM node:24.22.2-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9
 COPY --from=builder /usr/local/lib/node_modules /usr/local/lib/node_modules
@@ -43,6 +59,11 @@ ENV NODE_ENV=production \
     HOME=/data \
     DSH_HOME=/data \
     DSH_TELEMETRY_DISABLED=1 \
+    # Load the require-builtin native binding straight from the image
+    # instead of copying it into a /tmp cache first: the copy is fragile
+    # in a read-only container, and the image already carries the binary
+    # plus its local-build fallback.
+    NARB_DISABLE_NATIVE_CACHE=1 \
     DSH_HOST=127.0.0.1 \
     DSH_PORT=3080 \
     PROXY_HOST=0.0.0.0 \
