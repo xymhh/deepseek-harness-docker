@@ -34,8 +34,8 @@ RUN set -eux; \
 COPY proxy.js entrypoint.sh /app/
 COPY patches /app/patches
 RUN set -eux; \
-    groupadd -r dsh -g 1000; \
-    useradd -r -u 1000 -g dsh -d /data -m dsh; \
+    groupadd -r dsh -g 1001; \
+    useradd -r -u 1001 -g dsh -d /data -m dsh; \
     mkdir -p /data /workspace; \
     chown -R dsh:dsh /app /data /workspace; \
     chmod +x /app/entrypoint.sh
