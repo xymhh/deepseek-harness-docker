@@ -377,11 +377,16 @@ server.on('upgrade', (req, socket, head) => {
   });
 
   upstream.on('upgrade', (upRes, upSocket, upHead) => {
-    const lines = ['HTTP/1.1 101 Switching Protocols'];
+    // RFC 6455 requires both headers on the 101. HOP_BY_HOP strips
+    // `connection` from the upstream copy, so put it back explicitly;
+    // without it strict clients reject the handshake and reconnect forever.
+    const lines = ['HTTP/1.1 101 Switching Protocols', 'Connection: Upgrade'];
     for (const [key, value] of Object.entries(upRes.headers)) {
-      if (HOP_BY_HOP.has(key.toLowerCase())) continue;
+      const lower = key.toLowerCase();
+      if (lower === 'connection' || HOP_BY_HOP.has(lower)) continue;
       lines.push(`${key}: ${value}`);
     }
+    if (!upRes.headers.upgrade) lines.push('Upgrade: websocket');
     socket.write(`${lines.join('\r\n')}\r\n\r\n`);
     // Bytes that arrived with the client's upgrade request go upstream;
     // bytes that arrived with the upstream 101 response go to the client.
