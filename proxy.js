@@ -340,12 +340,16 @@ server.on('upgrade', (req, socket, head) => {
     return;
   }
   recordSuccess(ip);
+  // `agent: false` is required for upgrades: a pooled keep-alive socket
+  // cannot be switched to another protocol, and reusing one makes Node
+  // destroy the request (the "socket hang up" seen in the logs).
   const upstream = http.request({
     host: DSH_HOST,
     port: DSH_PORT,
     method: req.method,
     path: req.url,
     headers: forwardHeaders(req, { isUpgrade: true }),
+    agent: false,
   });
   // A rejected handshake comes back as an ordinary HTTP response, not an
   // upgrade. Relay it so the browser (and the operator) see why instead of
