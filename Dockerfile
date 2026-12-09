@@ -38,13 +38,13 @@ RUN set -eux; \
     npm list -g @deepseek-ai/dsh; \
     npm cache clean --force; \
     ARCH="$(uname -m | sed 's/x86_64/x64/; s/aarch64/arm64/')"; \
-    RB_SRC="$(find /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules -path "node-addon-require-builtin-linux-${ARCH}-gnu/prebuilt/linux-${ARCH}-gnu-napi-v9.node" | head -n 1)"; \
+    RB_SRC="$(find /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules -path "*node-addon-require-builtin-linux-${ARCH}-gnu/prebuilt/linux-${ARCH}-gnu-napi-v9.node" | head -n 1)"; \
     [ -n "${RB_SRC}" ] || (echo "FATAL: require-builtin prebuild missing after install" >&2; exit 1); \
     RB_DST_DIR="/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/node-addon-require-builtin/build/napi/napi-v9-linux-${ARCH}-gnu"; \
     mkdir -p "${RB_DST_DIR}"; \
     cp "${RB_SRC}" "${RB_DST_DIR}/require_builtin.node"; \
     [ -f "${RB_DST_DIR}/require_builtin.node" ] || (echo "FATAL: require-builtin local fallback missing" >&2; exit 1); \
-    find /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules -path "node-pty/prebuilds/linux-${ARCH}/pty.node" | grep -q . || (echo "FATAL: node-pty prebuild missing after install" >&2; exit 1); \
+    find /usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules -path "*node-pty/prebuilds/linux-${ARCH}/pty.node" | grep -q . || (echo "FATAL: node-pty prebuild missing after install" >&2; exit 1); \
     node -e "const m=require('/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/node-addon-require-builtin'); const i=m.getBindingInfo(); console.log('require-builtin binding:', JSON.stringify(i)); if (!i || i.product !== 'require-builtin') { console.error('FATAL: require-builtin binding did not load'); process.exit(1); }"
 
 FROM node:24.22.2-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9
