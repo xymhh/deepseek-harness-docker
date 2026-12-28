@@ -284,9 +284,17 @@ server.on('upgrade', (req, socket, head) => {
     headers: forwardHeaders(req, { isUpgrade: true }),
   });
   upstream.on('upgrade', (upRes, upSocket, upHead) => {
-    const lines = ['HTTP/1.1 101 Switching Protocols'];
+    // Connection/Upgrade must be present on the 101 response: cloudflared
+    // refuses to splice the stream without them ("unsupported connection
+    // type"), even though browsers tolerate their absence.
+    const lines = [
+      'HTTP/1.1 101 Switching Protocols',
+      'Connection: Upgrade',
+      `Upgrade: ${upRes.headers.upgrade || req.headers.upgrade || 'websocket'}`,
+    ];
     for (const [key, value] of Object.entries(upRes.headers)) {
-      if (HOP_BY_HOP.has(key.toLowerCase())) continue;
+      const lower = key.toLowerCase();
+      if (HOP_BY_HOP.has(lower) || lower === 'upgrade') continue;
       lines.push(`${key}: ${value}`);
     }
     socket.write(`${lines.join('\r\n')}\r\n\r\n`);
