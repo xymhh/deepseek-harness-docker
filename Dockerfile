@@ -51,9 +51,15 @@ FROM node:24.22.2-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5a
 # Link the GHCR package to this repository so Actions can push it.
 LABEL org.opencontainers.image.source="https://github.com/xymhh/deepseek-harness-docker"
 COPY --from=builder /usr/local/lib/node_modules /usr/local/lib/node_modules
-COPY --from=builder /usr/local/bin/dsh /usr/local/bin/dsh
-COPY --from=builder /usr/local/bin/pnpm /usr/local/bin/pnpm
-COPY --from=builder /usr/local/bin/pnpx /usr/local/bin/pnpx
+# Recreate the bin symlinks npm made in the builder. Copying the bin files
+# themselves breaks dsh >= 0.4: its entry resolves sibling chunks relative
+# to its real path inside the package, which a copied file loses.
+RUN set -eux; \
+    ln -s ../lib/node_modules/@deepseek-ai/dsh/lib/bin.js /usr/local/bin/dsh; \
+    ln -s ../lib/node_modules/pnpm/bin/pnpm.cjs /usr/local/bin/pnpm; \
+    ln -s ../lib/node_modules/pnpm/bin/pnpx.cjs /usr/local/bin/pnpx; \
+    dsh --version; \
+    pnpm --version
 
 ENV NODE_ENV=production \
     # All dsh-owned state lives in /data (DSH_HOME + HOME), so one volume
