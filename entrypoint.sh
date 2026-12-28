@@ -17,6 +17,10 @@ if [ -n "${DSH_PUBLIC_URL:-}" ]; then
   PUBLIC_ARGS="--public-url ${DSH_PUBLIC_URL}"
 fi
 
+# Truncate the log so the token watcher below cannot pick up a stale
+# launch URL from a previous container start (the log lives in /data).
+: > "${LOG_FILE}"
+
 echo "[entrypoint] starting dsh web on 127.0.0.1:${DSH_PORT} (session-log upload disabled via profile patch)"
 # shellcheck disable=SC2086
 dsh --profile web --patch /app/patches/disable-session-log.yml --no-open --port "${DSH_PORT}" ${PUBLIC_ARGS} >> "${LOG_FILE}" 2>&1 &
