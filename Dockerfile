@@ -48,6 +48,8 @@ RUN set -eux; \
     node -e "const m=require('/usr/local/lib/node_modules/@deepseek-ai/dsh/node_modules/node-addon-require-builtin'); const i=m.getBindingInfo(); console.log('require-builtin binding:', JSON.stringify(i)); if (!i || i.product !== 'require-builtin') { console.error('FATAL: require-builtin binding did not load'); process.exit(1); }"
 
 FROM node:24.22.2-slim@sha256:01d566e8d94d8c619591d78652babfccd3c6992a3dffa9ed5ab39e11cf6c70e9
+# Link the GHCR package to this repository so Actions can push it.
+LABEL org.opencontainers.image.source="https://github.com/xymhh/deepseek-harness-docker"
 COPY --from=builder /usr/local/lib/node_modules /usr/local/lib/node_modules
 COPY --from=builder /usr/local/bin/dsh /usr/local/bin/dsh
 COPY --from=builder /usr/local/bin/pnpm /usr/local/bin/pnpm
