@@ -20,7 +20,6 @@ services:
       # Access goes through the Cloudflare Tunnel below (or your own
       # reverse proxy). The proxy's Basic Auth is the login gate.
       - "127.0.0.1:8080:8080"
-    read_only: true
     tmpfs:
       - /tmp:mode=1777,size=256m
     healthcheck:

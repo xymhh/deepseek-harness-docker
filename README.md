@@ -129,9 +129,11 @@ docker compose pull && docker compose up -d
 - DSH runs model-generated shell commands and file edits in `/workspace`
   with the container user's privileges. Treat the workspace as
   disposable; do not mount your home directory or credentials into it.
-- The container runs as a non-root user, with a read-only root filesystem
-  in compose, and no-new-privileges implied by the image design. The
-  proxy only binds 8080; dsh only binds loopback 3080.
+- The container runs as root with a development toolchain (git, Python,
+  build tools) so agent sessions can actually work. Isolation is the
+  container boundary: only `/data` and `/workspace` are mounted, so do
+  not add host mounts or a Docker socket. The proxy only binds 8080;
+  dsh only binds loopback 3080.
 - DSH is a developer preview: expect breaking changes. This repo pins
   exact versions, so an upstream breaking change can only reach you via
   an explicit CI bump — check the release notes before pulling a new

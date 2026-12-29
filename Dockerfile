@@ -61,6 +61,33 @@ RUN set -eux; \
     dsh --version; \
     pnpm --version
 
+# Development toolchain: dsh is a coding agent, so the image carries the
+# tools its sessions need (clone, search, build, script), not just the
+# runtime. The container runs as root (see below); isolation is the
+# container boundary plus whatever volumes the operator mounts.
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends \
+        ca-certificates \
+        git \
+        openssh-client \
+        curl \
+        wget \
+        jq \
+        ripgrep \
+        python3 \
+        python3-pip \
+        python3-venv \
+        build-essential \
+        unzip \
+        procps \
+        less \
+        nano; \
+    rm -rf /var/lib/apt/lists/*; \
+    git --version; \
+    python3 --version; \
+    gcc --version | head -n 1
+
 ENV NODE_ENV=production \
     # All dsh-owned state lives in /data (DSH_HOME + HOME), so one volume
     # holds sessions, settings, credentials and the pnpm store.
@@ -79,17 +106,15 @@ ENV NODE_ENV=production \
 
 WORKDIR /workspace
 
-# Non-root user. /data and /workspace are the persistent volumes.
+# Runs as root: a dev agent that cannot install packages or write outside
+# its volumes is crippled, and the container boundary (only /data and
+# /workspace mounted, no host access) is the isolation layer. Keep the
+# proxy auth / tunnel access control in front of it.
 COPY proxy.js entrypoint.sh /app/
 COPY patches /app/patches
 RUN set -eux; \
-    groupadd -r dsh -g 1001; \
-    useradd -r -u 1001 -g dsh -d /data -m dsh; \
     mkdir -p /data /workspace; \
-    chown -R dsh:dsh /app /data /workspace; \
     chmod +x /app/entrypoint.sh
-
-USER dsh
 
 # dsh listens on loopback only; the proxy on 8080 is the public entry.
 EXPOSE 8080
